@@ -1,0 +1,30 @@
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Outputs / downloads
+results/
+downloads/
+*.mp3
+*.mp4
+*.avi
+*.mov
+*.wav
+
+# Logs / tmp
+*.log
+*.tmp
+
+# Editor / IDE
+.vscode/
+.idea/
+*.sublime-workspace
+*.sublime-project
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
