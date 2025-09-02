@@ -1,8 +1,11 @@
 # Core dependencies for YouTube Highlighter Auto-Editor
 yt-dlp>=2023.12.30
 openai-whisper>=20231117
-moviepy>=1.0.3
 rich>=13.7.0
+
+# Groq API integration
+requests>=2.31.0
+python-dotenv>=1.0.0
 
 # Optional but recommended for better performance
 torch>=2.0.0
