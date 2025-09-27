@@ -4,9 +4,11 @@ An intelligent YouTube video processor that downloads videos, transcribes them, 
 
 ## 🚀 Features
 
+- **📝 Subtitle-First Strategy**: Downloads subtitles directly when available (fastest), falls back to audio + Whisper transcription
 - **🎵 Audio-First Download Strategy**: Downloads audio first (much smaller/faster) for analysis, then optionally downloads only the important video segments
 - **🤖 Groq AI Integration**: Advanced AI-powered content analysis for viral potential
-- **🧠 Smart Segmentation**: Identifies the most engaging, shareable moments
+- **🎤 OpenAI Whisper Integration**: High-quality speech-to-text transcription when subtitles aren't available
+- **🧠 Smart Segmentation**: Identifies the most engaging, shareable moments (30+ seconds minimum)
 - **📱 Platform Optimization**: Tailored recommendations for different social media platforms
 - **📊 Engagement Scoring**: AI-powered scoring of content virality potential
 - **🏷️ Hashtag & Caption Suggestions**: AI-generated social media optimization
@@ -25,6 +27,7 @@ An intelligent YouTube video processor that downloads videos, transcribes them, 
 - Python 3.8+
 - FFmpeg (for audio processing)
 - Groq API key
+- OpenAI Whisper (for transcription when subtitles aren't available)
 
 ## 🛠️ Installation
 
@@ -57,7 +60,10 @@ An intelligent YouTube video processor that downloads videos, transcribes them, 
 ### Basic Workflow
 
 ```bash
-# Process a YouTube video with audio-first approach
+# Process a YouTube video with optimized approach (subtitles first, then audio)
+python main_optimized.py "https://www.youtube.com/watch?v=VIDEO_ID"
+
+# Or use the original audio-first approach
 python main.py "https://www.youtube.com/watch?v=VIDEO_ID"
 ```
 
@@ -77,26 +83,34 @@ python test_audio_first.py
 
 ## 🔄 How It Works
 
-### 1. **Audio-First Download** 🎵
+### 1. **Subtitle-First Download** 📝 (Optimized)
+- Attempts to download subtitles directly from YouTube (fastest)
+- Falls back to audio + Whisper if subtitles aren't available
+- Converts SRT subtitles to JSON format for analysis
+
+### 2. **Audio-First Download** 🎵 (Fallback)
 - Downloads audio only (much smaller, faster, more reliable)
 - Automatically handles poor internet connections
 - Resumes interrupted downloads seamlessly
 
-### 2. **AI-Powered Transcription** 📝
-- Converts audio to text using OpenAI Whisper
+### 3. **AI-Powered Transcription** 🎤
+- Uses OpenAI Whisper for high-quality speech-to-text
 - Creates timestamped transcript segments
+- Only used when subtitles aren't available
 
-### 3. **Groq AI Analysis** 🤖
+### 4. **Groq AI Analysis** 🤖
 - Analyzes content for viral potential
 - Identifies target audience and engagement patterns
 - Recommends optimal segments for different platforms
+- Ensures segments are 30+ seconds with natural boundaries
 
-### 4. **Smart Segment Selection** 🧠
+### 5. **Smart Segment Selection** 🧠
 - AI selects the most engaging moments
 - Optimized for Instagram Reels, YouTube Shorts, TikTok
 - Includes engagement scores and platform recommendations
+- Post-processes to ensure minimum duration requirements
 
-### 5. **Optional Video Segment Download** 🎬
+### 6. **Optional Video Segment Download** 🎬
 - Downloads only the important video segments
 - Much more efficient than downloading the full video
 - Can be skipped if you only need the analysis
@@ -235,8 +249,8 @@ This project is licensed under the MIT License.
 ## 🙏 Acknowledgments
 
 - **Groq AI** for fast, reliable AI analysis
-- **OpenAI Whisper** for audio transcription
-- **yt-dlp** for robust YouTube downloading
+- **OpenAI Whisper** for high-quality speech-to-text transcription
+- **yt-dlp** for robust YouTube downloading and subtitle extraction
 - **FFmpeg** for audio/video processing
 
 ## 📞 Support
