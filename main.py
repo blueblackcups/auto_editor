@@ -19,8 +19,8 @@ if current_dir not in sys.path:
     sys.path.insert(0, current_dir)
 
 from config import OUTPUT_DIR, create_project_folder
-from downloader import download_audio_first, download_video_segment
-from transcriber import transcribe_audio_file
+from downloader import download_subtitles_only, download_video_segment
+from srt_converter import convert_subtitle_to_json
 from segment_selector import select_segments
 from groq_analyzer import analyze_video_with_groq
 
@@ -63,31 +63,33 @@ def main():
     project_folder = create_project_folder()
     print(f"📁 New project created: {project_folder}")
     
-    # Step 1: Download audio first (much more reliable for poor internet)
-    print("\n🎵 Step 1: Downloading audio for analysis...")
-    audio_dir = os.path.join(project_folder, "audio")
-    audio_path, video_info = download_audio_first(youtube_url, audio_dir)
+    # Step 1: Download subtitles directly from YouTube (much more efficient)
+    print("\n📝 Step 1: Downloading subtitles from YouTube...")
+    subtitle_dir = os.path.join(project_folder, "original")
+    subtitle_path = download_subtitles_only(youtube_url, subtitle_dir)
     
-    if not audio_path:
-        print("❌ Failed to download audio. Cannot continue.")
+    if not subtitle_path:
+        print("❌ Failed to download subtitles. Cannot continue.")
         return
     
-    print(f"✅ Audio downloaded: {os.path.basename(audio_path)}")
+    print(f"✅ Subtitles downloaded: {os.path.basename(subtitle_path)}")
     
-    # Step 2: Transcribe audio
-    print("\n📝 Step 2: Transcribing audio...")
+    # Step 2: Convert SRT to JSON format for Groq analysis
+    print("\n🔄 Step 2: Converting subtitles to transcript format...")
     transcript_dir = os.path.join(project_folder, "transcript")
-    transcript_path = transcribe_audio_file(audio_path, transcript_dir)
+    transcript_path = convert_subtitle_to_json(subtitle_path, transcript_dir)
     
     if not transcript_path:
-        print("❌ Failed to transcribe audio. Cannot continue.")
+        print("❌ Failed to convert subtitles. Cannot continue.")
         return
     
     print(f"✅ Transcript created: {os.path.basename(transcript_path)}")
     
     # Step 3: Use Groq AI to analyze content and identify viral segments
     print("\n🤖 Step 3: Analyzing content with Groq AI...")
-    analysis_result = analyze_video_with_groq(transcript_path)
+    # Pass the desired number of clips to Groq analyzer
+    max_segments = desired_num_clips if desired_num_clips else 15
+    analysis_result = analyze_video_with_groq(transcript_path, max_segments=max_segments)
     
     if not analysis_result:
         print("❌ Groq AI analysis failed. Using fallback selection...")
@@ -194,8 +196,8 @@ def main():
     print("🎉 YouTube Highlighter Auto-Editor Completed!")
     print("=" * 50)
     print(f"📁 Project folder: {project_folder}")
-    print(f"🎵 Audio file: {os.path.basename(audio_path)}")
-    print(f"📝 Transcript: {os.path.basename(transcript_path)}")
+    print(f"📝 Subtitles: {os.path.basename(subtitle_path)}")
+    print(f"📄 Transcript: {os.path.basename(transcript_path)}")
     print(f"🤖 Groq analysis: {'Available' if analysis_result else 'Failed'}")
     print(f"📊 Selected segments: {len(selected_segments)}")
     
@@ -210,7 +212,7 @@ def main():
     print(f"\n💡 Next steps:")
     print(f"   - Review Groq AI analysis in groq_analysis.json")
     print(f"   - Check selected segments in selected_segments.json")
-    print(f"   - Use 'python resume.py' to download video segments later")
+    print(f"   - Download video segments when ready")
     print(f"   - Edit segments with your preferred video editor")
     print(f"   - Optimize for social media platforms")
 

@@ -72,6 +72,13 @@ VIDEO TRANSCRIPT (Duration: {duration:.1f} seconds):
 
 TASK: Analyze this content and identify the most engaging, viral-worthy segments for social media platforms.
 
+CRITICAL REQUIREMENTS:
+1. Each segment must be AT LEAST 30 seconds long (preferably 45-90 seconds)
+2. NEVER cut in the middle of a sentence - always start and end at natural speech boundaries
+3. Look for complete thoughts, stories, or explanations
+4. Consider the flow of conversation and natural pauses
+5. Vary segment lengths based on content (some 30s, some 60s, some 90s)
+
 Please provide your analysis in the following JSON format:
 {{
     "content_summary": "Brief summary of the video content",
@@ -80,13 +87,14 @@ Please provide your analysis in the following JSON format:
     "recommended_segments": [
         {{
             "start_time": 0.0,
-            "end_time": 15.0,
-            "duration": 15.0,
+            "end_time": 45.0,
+            "duration": 45.0,
             "platform": "instagram_reels",
             "reason": "Why this segment is perfect for this platform",
             "engagement_score": 9.5,
             "hashtag_suggestions": ["#trending", "#viral"],
-            "caption_suggestions": "Suggested caption text"
+            "caption_suggestions": "Suggested caption text",
+            "content_description": "What happens in this segment"
         }}
     ],
     "platform_recommendations": {{
@@ -98,12 +106,16 @@ Please provide your analysis in the following JSON format:
 }}
 
 Focus on:
-- High-energy moments
-- Educational value
-- Emotional impact
-- Trending topics
+- Complete thoughts and stories (not fragments)
+- High-energy moments that last 30+ seconds
+- Educational value with full explanations
+- Emotional impact with context
+- Trending topics with proper setup
+- Natural speech boundaries and pauses
 - Platform-specific requirements (vertical format, duration limits)
 - Hashtag and caption optimization
+
+IMPORTANT: Each segment must be a complete, self-contained piece of content that makes sense on its own.
 
 Return only valid JSON, no additional text."""
     
@@ -169,20 +181,24 @@ Return only valid JSON, no additional text."""
         
         console.print("⚠️ Using fallback analysis (basic keyword-based selection)")
         
-        # Simple fallback: select segments with good duration
+        # Create longer segments by combining adjacent segments
+        combined_segments = self._combine_segments_for_fallback(segments)
+        
+        # Select segments with good duration (10-60 seconds for social media)
         good_segments = []
-        for seg in segments:
+        for seg in combined_segments:
             duration = seg.get('end', 0) - seg.get('start', 0)
-            if 5 <= duration <= 30:  # Good for social media
+            if 10 <= duration <= 60:  # Ideal range for social media
                 good_segments.append({
                     "start_time": seg.get('start', 0),
                     "end_time": seg.get('end', 0),
                     "duration": duration,
                     "platform": "all_platforms",
-                    "reason": "Duration suitable for social media",
+                    "reason": f"Good duration for social media ({duration:.1f}s)",
                     "engagement_score": 7.0,
                     "hashtag_suggestions": ["#content", "#video"],
-                    "caption_suggestions": "Check out this interesting moment!"
+                    "caption_suggestions": "Check out this interesting moment!",
+                    "content_description": f"Segment from {seg.get('start', 0):.1f}s to {seg.get('end', 0):.1f}s"
                 })
         
         return {
@@ -198,6 +214,54 @@ Return only valid JSON, no additional text."""
             "editing_tips": "Use basic editing techniques for social media optimization"
         }
     
+    def _combine_segments_for_fallback(self, segments: List[Dict]) -> List[Dict]:
+        """Combine adjacent segments to create longer segments for fallback analysis"""
+        
+        if not segments:
+            return []
+        
+        # Sort segments by start time
+        sorted_segments = sorted(segments, key=lambda x: x.get('start', 0))
+        
+        combined = []
+        current_start = sorted_segments[0].get('start', 0)
+        current_end = sorted_segments[0].get('end', 0)
+        
+        for i in range(1, len(sorted_segments)):
+            seg = sorted_segments[i]
+            seg_start = seg.get('start', 0)
+            seg_end = seg.get('end', 0)
+            
+            # Calculate current duration
+            current_duration = current_end - current_start
+            
+            # If segments are close (within 2 seconds) and total duration is reasonable (< 30 seconds), combine them
+            if seg_start - current_end <= 2 and current_duration < 30:
+                current_end = max(current_end, seg_end)
+            else:
+                # Save current combined segment if it's long enough
+                if current_duration >= 10:  # Minimum 10 seconds
+                    combined.append({
+                        "start": current_start,
+                        "end": current_end,
+                        "text": f"Segment from {current_start:.1f}s to {current_end:.1f}s"
+                    })
+                
+                # Start new segment
+                current_start = seg_start
+                current_end = seg_end
+        
+        # Add the last segment
+        current_duration = current_end - current_start
+        if current_duration >= 10:  # Minimum 10 seconds
+            combined.append({
+                "start": current_start,
+                "end": current_end,
+                "text": f"Segment from {current_start:.1f}s to {current_end:.1f}s"
+            })
+        
+        return combined
+    
     def get_optimized_segments(self, analysis: Dict[str, Any], max_segments: int = 15) -> List[Dict]:
         """Extract optimized segments from Groq analysis"""
         
@@ -206,12 +270,15 @@ Return only valid JSON, no additional text."""
         # Sort by engagement score (highest first)
         segments.sort(key=lambda x: x.get('engagement_score', 0), reverse=True)
         
-        # Limit number of segments
+        # Limit number of segments - use the requested number, not hardcoded limit
         optimized_segments = segments[:max_segments]
+        
+        # Post-process segments to ensure minimum duration and better boundaries
+        processed_segments = self._post_process_segments(optimized_segments)
         
         # Convert to standard format
         result = []
-        for seg in optimized_segments:
+        for seg in processed_segments:
             result.append({
                 "start": seg.get('start_time', 0),
                 "end": seg.get('end_time', 0),
@@ -219,12 +286,47 @@ Return only valid JSON, no additional text."""
                 "platform": seg.get('platform', 'all'),
                 "engagement_score": seg.get('engagement_score', 0),
                 "hashtags": seg.get('hashtag_suggestions', []),
-                "reason": seg.get('reason', '')
+                "reason": seg.get('reason', ''),
+                "content_description": seg.get('content_description', '')
             })
         
         return result
+    
+    def _post_process_segments(self, segments: List[Dict]) -> List[Dict]:
+        """Post-process segments to ensure minimum duration and better boundaries"""
+        
+        MIN_DURATION = 30.0  # Minimum 30 seconds
+        PREFERRED_DURATION = 45.0  # Preferred 45+ seconds
+        
+        processed = []
+        
+        for seg in segments:
+            start_time = float(seg.get('start_time', 0))
+            end_time = float(seg.get('end_time', 0))
+            duration = end_time - start_time
+            
+            # If segment is too short, extend it
+            if duration < MIN_DURATION:
+                # Extend the end time to meet minimum duration
+                new_end_time = start_time + MIN_DURATION
+                
+                # If we have a preferred duration, try to extend to that
+                if duration < PREFERRED_DURATION:
+                    new_end_time = start_time + PREFERRED_DURATION
+                
+                console.print(f"⚠️ Extending short segment from {duration:.1f}s to {new_end_time - start_time:.1f}s")
+                seg['end_time'] = new_end_time
+                seg['duration'] = new_end_time - start_time
+            
+            # Ensure we don't have negative or zero duration
+            if seg['end_time'] > seg['start_time']:
+                processed.append(seg)
+            else:
+                console.print(f"⚠️ Skipping invalid segment: {seg['start_time']} - {seg['end_time']}")
+        
+        return processed
 
-def analyze_video_with_groq(transcript_path: str, video_duration: float = None) -> Dict[str, Any]:
+def analyze_video_with_groq(transcript_path: str, video_duration: float = None, max_segments: int = 15) -> Dict[str, Any]:
     """Main function to analyze video content using Groq API"""
     
     try:
@@ -243,8 +345,8 @@ def analyze_video_with_groq(transcript_path: str, video_duration: float = None) 
         console.print("🤖 Analyzing video content with Groq AI...")
         analysis = analyzer.analyze_content_for_social_media(transcript_segments, video_duration)
         
-        # Get optimized segments
-        optimized_segments = analyzer.get_optimized_segments(analysis)
+        # Get optimized segments with the requested number
+        optimized_segments = analyzer.get_optimized_segments(analysis, max_segments)
         
         console.print(f"✅ Groq analysis completed! Found {len(optimized_segments)} optimized segments")
         
