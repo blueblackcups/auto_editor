@@ -184,17 +184,17 @@ Return only valid JSON, no additional text."""
         # Create longer segments by combining adjacent segments
         combined_segments = self._combine_segments_for_fallback(segments)
         
-        # Select segments with good duration (30+ seconds)
+        # Select segments with good duration (10-60 seconds for social media)
         good_segments = []
         for seg in combined_segments:
             duration = seg.get('end', 0) - seg.get('start', 0)
-            if duration >= 30:  # Minimum 30 seconds for social media
+            if 10 <= duration <= 60:  # Ideal range for social media
                 good_segments.append({
                     "start_time": seg.get('start', 0),
                     "end_time": seg.get('end', 0),
                     "duration": duration,
                     "platform": "all_platforms",
-                    "reason": "Duration suitable for social media (30+ seconds)",
+                    "reason": f"Good duration for social media ({duration:.1f}s)",
                     "engagement_score": 7.0,
                     "hashtag_suggestions": ["#content", "#video"],
                     "caption_suggestions": "Check out this interesting moment!",
@@ -232,15 +232,19 @@ Return only valid JSON, no additional text."""
             seg_start = seg.get('start', 0)
             seg_end = seg.get('end', 0)
             
-            # If segments are close (within 5 seconds) or overlap, combine them
-            if seg_start - current_end <= 5:
+            # Calculate current duration
+            current_duration = current_end - current_start
+            
+            # If segments are close (within 2 seconds) and total duration is reasonable (< 30 seconds), combine them
+            if seg_start - current_end <= 2 and current_duration < 30:
                 current_end = max(current_end, seg_end)
             else:
                 # Save current combined segment if it's long enough
-                if current_end - current_start >= 30:
+                if current_duration >= 10:  # Minimum 10 seconds
                     combined.append({
                         "start": current_start,
-                        "end": current_end
+                        "end": current_end,
+                        "text": f"Segment from {current_start:.1f}s to {current_end:.1f}s"
                     })
                 
                 # Start new segment
@@ -248,10 +252,12 @@ Return only valid JSON, no additional text."""
                 current_end = seg_end
         
         # Add the last segment
-        if current_end - current_start >= 30:
+        current_duration = current_end - current_start
+        if current_duration >= 10:  # Minimum 10 seconds
             combined.append({
                 "start": current_start,
-                "end": current_end
+                "end": current_end,
+                "text": f"Segment from {current_start:.1f}s to {current_end:.1f}s"
             })
         
         return combined
@@ -264,7 +270,7 @@ Return only valid JSON, no additional text."""
         # Sort by engagement score (highest first)
         segments.sort(key=lambda x: x.get('engagement_score', 0), reverse=True)
         
-        # Limit number of segments
+        # Limit number of segments - use the requested number, not hardcoded limit
         optimized_segments = segments[:max_segments]
         
         # Post-process segments to ensure minimum duration and better boundaries
@@ -320,7 +326,7 @@ Return only valid JSON, no additional text."""
         
         return processed
 
-def analyze_video_with_groq(transcript_path: str, video_duration: float = None) -> Dict[str, Any]:
+def analyze_video_with_groq(transcript_path: str, video_duration: float = None, max_segments: int = 15) -> Dict[str, Any]:
     """Main function to analyze video content using Groq API"""
     
     try:
@@ -339,8 +345,8 @@ def analyze_video_with_groq(transcript_path: str, video_duration: float = None) 
         console.print("🤖 Analyzing video content with Groq AI...")
         analysis = analyzer.analyze_content_for_social_media(transcript_segments, video_duration)
         
-        # Get optimized segments
-        optimized_segments = analyzer.get_optimized_segments(analysis)
+        # Get optimized segments with the requested number
+        optimized_segments = analyzer.get_optimized_segments(analysis, max_segments)
         
         console.print(f"✅ Groq analysis completed! Found {len(optimized_segments)} optimized segments")
         

@@ -97,7 +97,6 @@ def test_video_formats_detailed(url):
         test_configs = [
             {"name": "No authentication", "opts": {"quiet": True, "no_warnings": True}},
             {"name": "Cookies.txt", "opts": {"cookiefile": "cookies.txt", "quiet": True, "no_warnings": True}},
-            {"name": "Chrome cookies", "opts": {"cookiesfrombrowser": ("chrome",), "quiet": True, "no_warnings": True}},
         ]
         
         for config in test_configs:
@@ -138,26 +137,49 @@ def refresh_cookies_if_needed():
     """Refresh cookies if they're expired or invalid"""
     print("🔄 Checking cookie validity...")
     
-    # Try to extract fresh cookies from browser
+    # First test with cookies.txt if it exists
+    if os.path.exists("cookies.txt"):
+        try:
+            from yt_dlp import YoutubeDL
+            
+            # Test with cookies.txt
+            test_opts = {
+                "cookiefile": "cookies.txt",
+                "quiet": True,
+                "no_warnings": True,
+            }
+            
+            with YoutubeDL(test_opts) as ydl:
+                # Try to extract info from a simple YouTube video to test cookies
+                test_url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"  # Rick Roll as test
+                info = ydl.extract_info(test_url, download=False)
+                if info:
+                    print("✅ cookies.txt is working")
+                    return True
+                else:
+                    print("❌ cookies.txt failed")
+        except Exception as e:
+            print(f"❌ cookies.txt test failed: {e}")
+    
+    # If cookies.txt doesn't work, try without cookies (no browser cookies)
     try:
         from yt_dlp import YoutubeDL
         
-        # Test with browser cookies
+        # Test without any cookies
         test_opts = {
-            "cookiesfrombrowser": ("chrome",),
             "quiet": True,
             "no_warnings": True,
         }
         
         with YoutubeDL(test_opts) as ydl:
-            # Try to extract info from a simple YouTube video to test cookies
+            # Try to extract info from a simple YouTube video to test without cookies
             test_url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"  # Rick Roll as test
             info = ydl.extract_info(test_url, download=False)
             if info:
-                print("✅ Fresh browser cookies are working")
+                print("✅ No cookies needed - YouTube access works")
                 return True
             else:
-                print("❌ Browser cookies failed")
+                print("❌ No cookies failed")
                 return False
                 
     except Exception as e:
@@ -205,26 +227,26 @@ def get_anti_bot_opts(use_cookies=True):
     
     # Check if cookies.txt exists and is valid
     if os.path.exists("cookies.txt"):
-        # Check if cookies are expired
+        # Check if cookies are valid
         try:
             with open("cookies.txt", "r") as f:
                 content = f.read()
-                if "LOGIN_INFO" in content and "youtube.com" in content:
+                # More flexible validation - check for YouTube cookies and proper format
+                if ("youtube.com" in content and 
+                    ("__Secure-" in content or "PREF" in content or "YSC" in content) and
+                    content.count('\t') > 5):  # Proper Netscape cookie format
                     # Try to use cookies.txt first
                     opts["cookiefile"] = "cookies.txt"
                     print("🍪 Using cookies.txt for authentication")
                 else:
-                    # Fallback to browser cookies if cookies.txt is invalid
-                    opts["cookiesfrombrowser"] = ("chrome",)
-                    print("🍪 Using Chrome cookies (cookies.txt invalid)")
+                    # Fallback to no cookies if cookies.txt is invalid
+                    print("🍪 Using no cookies (cookies.txt invalid)")
         except Exception:
-            # Fallback to browser cookies if cookies.txt can't be read
-            opts["cookiesfrombrowser"] = ("chrome",)
-            print("🍪 Using Chrome cookies (cookies.txt unreadable)")
+            # Fallback to no cookies if cookies.txt can't be read
+            print("🍪 Using no cookies (cookies.txt unreadable)")
     else:
-        # Fallback to Chrome cookies if no cookies.txt file
-        opts["cookiesfrombrowser"] = ("chrome",)
-        print("🍪 Using Chrome cookies (no cookies.txt found)")
+        # Use no cookies if no cookies.txt file
+        print("🍪 Using no cookies (no cookies.txt found)")
     
     return opts
 
@@ -623,8 +645,8 @@ def download_audio_first(url, output_dir, max_retries=5):
 
 def download_video_segment(url, start_time, end_time, output_dir, max_retries=3):
     """
-    Download only a specific segment of a video using yt-dlp's download_ranges feature.
-    This is much more efficient than downloading the full video and cutting it.
+    Download a specific segment of a video. First tries yt-dlp's download_ranges,
+    then falls back to downloading full video and cutting with FFmpeg.
     """
     print(f"🎬 Downloading video segment: {start_time:.1f}s - {end_time:.1f}s")
     
@@ -635,74 +657,125 @@ def download_video_segment(url, start_time, end_time, output_dir, max_retries=3)
     
     os.makedirs(output_dir, exist_ok=True)
     
-    # Calculate duration (may be useful for logging/validation)
+    # Calculate duration
     duration = end_time - start_time
+    segment_filename = f"segment_{int(start_time)}_{int(end_time)}.mp4"
+    segment_path = os.path.join(output_dir, segment_filename)
     
+    # First try: Use yt-dlp's download_ranges feature
     for attempt in range(max_retries):
         try:
             print(f"🔄 Segment download attempt {attempt + 1}/{max_retries}")
             
-            # Segment download settings with anti-bot detection
+            # Try download_ranges first
             ydl_opts = {
-                "format": "best[height<=720]/best[height<=480]/best",  # More flexible format selection for segments
-                # Use a deterministic filename that includes the time range
-                "outtmpl": os.path.join(output_dir, f"segment_{int(start_time)}_{int(end_time)}.%(ext)s"),
+                "format": "best",
+                "outtmpl": os.path.join(output_dir, f"temp_segment_{int(start_time)}_{int(end_time)}.%(ext)s"),
                 "noplaylist": True,
                 "quiet": False,
                 "no_warnings": True,
                 "continuedl": True,
-                "retries": 15,
-                "fragment_retries": 15,
+                "retries": 10,
+                "fragment_retries": 10,
                 "concurrent_fragment_downloads": 1,
-                "socket_timeout": 45,
-                # yt-dlp passes two positional args to this callback; accept both
-                "download_ranges": (lambda info, ydl: [{"start_time": start_time, "end_time": end_time}]),
+                "socket_timeout": 60,
+                "download_ranges": lambda info, ydl: [{"start_time": start_time, "end_time": end_time}],
                 "force_keyframes_at_cuts": True,
-                **get_anti_bot_opts(),  # Add anti-bot detection measures
+                **get_anti_bot_opts(),
             }
             
-            # Download the segment
-            print("⬇️ Starting segment download...")
+            print("⬇️ Trying yt-dlp download_ranges...")
             with YoutubeDL(ydl_opts) as ydl:
                 result = ydl.download([url])
             
-            # Find the downloaded segment
-            segment_path = None
-            files = [f for f in os.listdir(output_dir) if os.path.isfile(os.path.join(output_dir, f))]
+            # Check if segment was downloaded
+            temp_files = [f for f in os.listdir(output_dir) if f.startswith(f"temp_segment_{int(start_time)}_{int(end_time)}")]
+            if temp_files:
+                temp_file = os.path.join(output_dir, temp_files[0])
+                if os.path.exists(temp_file) and os.path.getsize(temp_file) > 1024 * 100:
+                    # Rename to final name
+                    os.rename(temp_file, segment_path)
+                    file_size = os.path.getsize(segment_path) / (1024*1024)
+                    print(f"✅ Segment download completed! ({file_size:.1f} MB)")
+                    return segment_path
             
-            for file in files:
-                if file.startswith("segment_") and file.endswith(('.mp4', '.webm', '.mkv')):
-                    file_path = os.path.join(output_dir, file)
-                    if os.path.getsize(file_path) > 1024 * 100:  # At least 100KB
-                        segment_path = file_path
-                        break
+            # If download_ranges failed, try fallback method
+            print("⚠️ download_ranges failed, trying fallback method...")
+            return download_segment_with_ffmpeg(url, start_time, end_time, segment_path)
             
-            if segment_path and os.path.exists(segment_path):
-                file_size = os.path.getsize(segment_path) / (1024*1024)  # Convert to MB
-                print(f"✅ Segment download completed!")
-                print(f"📁 File: {os.path.basename(segment_path)}")
-                print(f"📊 Size: {file_size:.1f} MB")
-                return segment_path
-            else:
-                print("❌ No segment file found after download")
-                if attempt < max_retries - 1:
-                    print("⏳ Waiting 10 seconds before retry...")
-                    time.sleep(10)
-                    continue
-                else:
-                    print("❌ All segment download attempts failed")
-                    return None
-                    
         except Exception as e:
             print(f"❌ Segment download attempt {attempt + 1} failed: {e}")
             if attempt < max_retries - 1:
-                print("⏳ Waiting 15 seconds before retry...")
-                time.sleep(15)
+                print("⏳ Waiting 10 seconds before retry...")
+                time.sleep(10)
             else:
-                print("❌ All segment download attempts failed")
-                return None
+                print("🔄 Trying fallback method...")
+                return download_segment_with_ffmpeg(url, start_time, end_time, segment_path)
     
     return None
+
+def download_segment_with_ffmpeg(url, start_time, end_time, output_path):
+    """Fallback method: Download full video and cut segment with FFmpeg"""
+    print("🔄 Using FFmpeg fallback method...")
+    
+    try:
+        # Download full video first
+        temp_dir = os.path.dirname(output_path)
+        temp_video = os.path.join(temp_dir, "temp_full_video.%(ext)s")
+        
+        ydl_opts = {
+            "format": "best",
+            "outtmpl": temp_video,
+            "noplaylist": True,
+            "quiet": False,
+            "no_warnings": True,
+            **get_anti_bot_opts(),
+        }
+        
+        print("⬇️ Downloading full video for segment extraction...")
+        with YoutubeDL(ydl_opts) as ydl:
+            ydl.download([url])
+        
+        # Find the downloaded video
+        temp_files = [f for f in os.listdir(temp_dir) if f.startswith("temp_full_video")]
+        if not temp_files:
+            print("❌ Full video download failed")
+            return None
+        
+        temp_video_path = os.path.join(temp_dir, temp_files[0])
+        
+        # Use FFmpeg to cut the segment
+        duration = end_time - start_time
+        cmd = [
+            'ffmpeg', '-i', temp_video_path,
+            '-ss', str(start_time),
+            '-t', str(duration),
+            '-c', 'copy',  # Copy without re-encoding for speed
+            '-avoid_negative_ts', 'make_zero',
+            '-y',  # Overwrite output
+            output_path
+        ]
+        
+        print(f"✂️ Cutting segment with FFmpeg: {start_time:.1f}s - {end_time:.1f}s")
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        
+        # Clean up temp video
+        try:
+            os.remove(temp_video_path)
+        except:
+            pass
+        
+        if result.returncode == 0 and os.path.exists(output_path):
+            file_size = os.path.getsize(output_path) / (1024*1024)
+            print(f"✅ Segment extracted successfully! ({file_size:.1f} MB)")
+            return output_path
+        else:
+            print(f"❌ FFmpeg failed: {result.stderr}")
+            return None
+            
+    except Exception as e:
+        print(f"❌ FFmpeg fallback failed: {e}")
+        return None
 
 def download_subtitles_only(url, output_dir, max_retries=3):
     """
@@ -726,15 +799,17 @@ def download_subtitles_only(url, output_dir, max_retries=3):
             ydl_opts = {
                 "writesubtitles": True,  # Download subtitles
                 "writeautomaticsub": True,  # Download auto-generated subtitles
-                "subtitleslangs": ["en", "en-US", "en-GB"],  # English subtitles
-                "subtitleformat": "srt",  # SRT format
+                "subtitleslangs": ["en", "en-US", "en-GB"],  # Try English first
+                "subtitleformat": "vtt",  # VTT format (YouTube's default)
                 "skip_download": True,  # Don't download video/audio
                 "outtmpl": os.path.join(output_dir, "%(title)s.%(ext)s"),
                 "noplaylist": True,
                 "quiet": False,
                 "no_warnings": True,
-                "retries": 10,
+                "retries": 3,  # Reduce retries to avoid rate limiting
                 "socket_timeout": 30,
+                "sleep_interval": 2,  # Add delay between requests
+                "max_sleep_interval": 5,  # Maximum sleep time
                 **get_anti_bot_opts(),  # Add anti-bot detection measures
             }
             
@@ -748,7 +823,7 @@ def download_subtitles_only(url, output_dir, max_retries=3):
             files = [f for f in os.listdir(output_dir) if os.path.isfile(os.path.join(output_dir, f))]
             
             for file in files:
-                if file.endswith('.srt'):
+                if file.endswith(('.srt', '.vtt')):  # Look for both SRT and VTT files
                     file_path = os.path.join(output_dir, file)
                     if os.path.getsize(file_path) > 100:  # At least 100 bytes
                         subtitle_path = file_path
@@ -762,6 +837,34 @@ def download_subtitles_only(url, output_dir, max_retries=3):
                 return subtitle_path
             else:
                 print("❌ No subtitle file found after download")
+                # Try fallback languages if English failed
+                if attempt == 0:  # Only try fallback on first attempt
+                    print("🔄 Trying fallback languages...")
+                    fallback_langs = ["es", "fr", "de", "it", "pt", "ru", "ja", "ko", "zh", "ar", "hi", "th", "vi", "id", "nl", "uk"]
+                    for fallback_lang in fallback_langs:
+                        try:
+                            print(f"🔄 Trying {fallback_lang} subtitles...")
+                            fallback_opts = ydl_opts.copy()
+                            fallback_opts["subtitleslangs"] = [fallback_lang]
+                            
+                            with YoutubeDL(fallback_opts) as ydl:
+                                ydl.download([url])
+                            
+                            # Check if fallback worked
+                            files = [f for f in os.listdir(output_dir) if os.path.isfile(os.path.join(output_dir, f))]
+                            for file in files:
+                                if file.endswith(('.srt', '.vtt')):
+                                    file_path = os.path.join(output_dir, file)
+                                    if os.path.getsize(file_path) > 100:
+                                        file_size = os.path.getsize(file_path) / 1024
+                                        print(f"✅ Fallback subtitle download completed!")
+                                        print(f"📁 File: {os.path.basename(file_path)}")
+                                        print(f"📊 Size: {file_size:.1f} KB")
+                                        return file_path
+                        except Exception as fallback_error:
+                            print(f"❌ Fallback {fallback_lang} failed: {fallback_error}")
+                            continue
+                
                 if attempt < max_retries - 1:
                     print("⏳ Waiting 5 seconds before retry...")
                     time.sleep(5)
